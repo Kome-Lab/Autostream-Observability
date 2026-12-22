@@ -1,0 +1,79 @@
+name: WS5-02 isolated notification-channel verification
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Separately approved exact five-path candidate commit
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ws5-02-isolated-fixtures
+  cancel-in-progress: false
+
+jobs:
+  six-synthetic-cases:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'Kome-Lab/Autostream-Observability' &&
+      github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
+      vars.WS502_APPROVED_WORKFLOW_SHA != '' &&
+      github.workflow_sha == vars.WS502_APPROVED_WORKFLOW_SHA &&
+      vars.WS502_APPROVED_SOURCE_SHA != '' &&
+      inputs.source_sha == vars.WS502_APPROVED_SOURCE_SHA &&
+      vars.WS502_OPERATOR_ID != '' && github.actor_id == vars.WS502_OPERATOR_ID &&
+      vars.WS502_APPROVED_RUN_NUMBER != '' &&
+      format('{0}', github.run_number) == vars.WS502_APPROVED_RUN_NUMBER
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    env:
+      GOTOOLCHAIN: local
+      GOWORK: 'off'
+      GOTELEMETRY: 'off'
+      GOMAXPROCS: '2'
+      GOENV: 'off'
+      GOFLAGS: '-mod=readonly'
+      GONOPROXY: ''
+      GONOSUMDB: ''
+      GOPRIVATE: ''
+      GOINSECURE: ''
+      GOVCS: '*:off'
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: ws502-controls
+          persist-credentials: false
+      - name: Recheck reviewed workflow, source, operator and run number
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          CONTROL_SHA: ${{ github.workflow_sha }}
+          APPROVED_WORKFLOW_SHA: ${{ vars.WS502_APPROVED_WORKFLOW_SHA }}
+          APPROVED_SOURCE_SHA: ${{ vars.WS502_APPROVED_SOURCE_SHA }}
+          APPROVED_OPERATOR_ID: ${{ vars.WS502_OPERATOR_ID }}
+          APPROVED_RUN_NUMBER: ${{ vars.WS502_APPROVED_RUN_NUMBER }}
+        run: python3 -I -B ws502-controls/scripts/ci/verify-ws5-02-isolated-fixtures.py admission ws502-controls
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source_sha }}
+          path: ws502-source
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check frozen baseline and exactly the reviewed five source paths
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: python3 -I -B ws502-controls/scripts/ci/verify-ws5-02-isolated-fixtures.py source ws502-source
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.26.5'
+          cache: false
+      - name: Acquire pinned inputs, compile, and run the six isolated cases
+        run: bash ws502-controls/scripts/ci/run-ws5-02-isolated-fixtures.sh ws502-source
