@@ -157,14 +157,14 @@ for contrast in "${cases[@]}"; do
   done
   (( ready == 1 )) || blocked socket-readiness
   server=$(sql --execute="SELECT CONCAT_WS('|',SUBSTRING_INDEX(VERSION(),'-',1),@@skip_networking,@@event_scheduler,@@local_infile)" 2>/dev/null)
-  if [[ $server != '11.8.9|1|DISABLED|0' ]]; then
+  if [[ $server != '11.8.9|ON|DISABLED|OFF' ]]; then
     version_match=unknown network_match=unknown scheduler_match=unknown local_infile_match=unknown
     if [[ $server != *$'\n'* && $server =~ ^([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)$ ]]; then
       version_match=no network_match=no scheduler_match=no local_infile_match=no
       [[ ${BASH_REMATCH[1]} == '11.8.9' ]] && version_match=yes
-      [[ ${BASH_REMATCH[2]} == '1' ]] && network_match=yes
+      [[ ${BASH_REMATCH[2]} == 'ON' ]] && network_match=yes
       [[ ${BASH_REMATCH[3]} == 'DISABLED' ]] && scheduler_match=yes
-      [[ ${BASH_REMATCH[4]} == '0' ]] && local_infile_match=yes
+      [[ ${BASH_REMATCH[4]} == 'OFF' ]] && local_infile_match=yes
     fi
     printf 'WS502_SETTINGS_MATCH version=%s skip_networking=%s event_scheduler=%s local_infile=%s\n' \
       "$version_match" "$network_match" "$scheduler_match" "$local_infile_match" >&2
