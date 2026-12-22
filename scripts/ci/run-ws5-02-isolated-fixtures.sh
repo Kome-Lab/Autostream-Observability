@@ -238,7 +238,7 @@ SELECT CONCAT_WS('|',
  (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='autostream_ws5_02_fixture'),
  (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='autostream_ws5_02_fixture' AND ENGINE='InnoDB' AND TABLE_NAME IN ('ws5_02_fixture_marker','ws5_02_effect_journal')),
  (SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA='autostream_ws5_02_fixture'),
- (SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA='autostream_ws5_02_fixture'),
+ (SELECT COUNT(*) FROM mysql.event WHERE db='autostream_ws5_02_fixture'),
  (SELECT COUNT(*) FROM autostream_ws5_02_fixture.ws5_02_fixture_marker WHERE singleton=1),
  (SELECT COUNT(*) FROM autostream_ws5_02_fixture.ws5_02_effect_journal));" 2>/dev/null)
   stage_operation COMPARE
