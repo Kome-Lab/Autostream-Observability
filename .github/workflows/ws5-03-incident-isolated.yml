@@ -1,0 +1,182 @@
+name: WS5-03 isolated incident verification
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Separately approved direct child of the fixed Observability PR head
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ws5-03-isolated-incident
+  cancel-in-progress: false
+
+jobs:
+  synthetic-incident-and-regression:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'Kome-Lab/Autostream-Observability' &&
+      github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
+      vars.WS503_APPROVED_WORKFLOW_SHA != '' &&
+      github.workflow_sha == vars.WS503_APPROVED_WORKFLOW_SHA &&
+      vars.WS503_APPROVED_SOURCE_SHA != '' &&
+      inputs.source_sha == vars.WS503_APPROVED_SOURCE_SHA &&
+      vars.WS503_OPERATOR_ID != '' && github.actor_id == vars.WS503_OPERATOR_ID &&
+      vars.WS503_APPROVED_RUN_NUMBER != '' &&
+      format('{0}', github.run_number) == vars.WS503_APPROVED_RUN_NUMBER
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      GOTOOLCHAIN: local
+      GOWORK: 'off'
+      GOTELEMETRY: 'off'
+      GOENV: 'off'
+      GOFLAGS: '-mod=readonly'
+      GOMAXPROCS: '2'
+      CGO_ENABLED: '0'
+      GOOS: linux
+      GOARCH: amd64
+      GOPRIVATE: ''
+      GONOPROXY: ''
+      GONOSUMDB: ''
+      GOINSECURE: ''
+      GOVCS: '*:off'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: ws503-controls
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source_sha }}
+          path: ws503-source
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check approval binding and exact fixed candidate
+        env:
+          CONTROL_SHA: ${{ github.workflow_sha }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          APPROVED_CONTROL: ${{ vars.WS503_APPROVED_WORKFLOW_SHA }}
+          APPROVED_SOURCE: ${{ vars.WS503_APPROVED_SOURCE_SHA }}
+          APPROVED_OPERATOR: ${{ vars.WS503_OPERATOR_ID }}
+          APPROVED_RUN_NUMBER: ${{ vars.WS503_APPROVED_RUN_NUMBER }}
+        run: python3 -I -B ws503-controls/scripts/ci/verify-ws5-03-incident-isolated.py source ws503-controls ws503-source
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.26.5'
+          cache: false
+      - name: Prepare pinned inputs and run only the fifteen synthetic roots
+        run: |
+          set -euo pipefail
+          umask 077
+          export LC_ALL=C
+          block() { printf 'WS503_BLOCKED %s\n' "$1" >&2; exit 1; }
+          readonly image='docker.io/library/ubuntu@sha256:4fbb8e6a8395de5a7550b33509421a2bafbc0aab6c06ba2cef9ebffbc7092d90'
+          [[ ${RUNNER_ENVIRONMENT:-} == github-hosted && ${GITHUB_RUN_ID:-} =~ ^[1-9][0-9]{0,19}$ &&
+             -n ${RUNNER_TEMP:-} && -S /var/run/docker.sock && ! -L /var/run/docker.sock ]] || block hosted-local-boundary
+          unset DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH DOCKER_AUTH_CONFIG
+          export DOCKER_HOST=unix:///var/run/docker.sock
+          control=$(realpath -e -- ws503-controls)
+          source=$(realpath -e -- ws503-source)
+          verify="$control/scripts/ci/verify-ws5-03-incident-isolated.py"
+          work=$(mktemp -d -- "$RUNNER_TEMP/ws503-incident.XXXXXXXX")
+          readonly work
+          bundle="$work/bundle"
+          export DOCKER_CONFIG="$work/docker" GOCACHE="$work/gocache" GOMODCACHE="$work/gomod"
+          name='' id='' label='' disposed=0
+
+          clean_container() {
+            [[ -n $name ]] || return 0
+            local seen owner
+            seen=$(docker container ls -aq --no-trunc --filter "name=^/${name}$") || return 1
+            if [[ -n $seen ]]; then
+              [[ $seen =~ ^[a-f0-9]{64}$ && ( -z $id || $seen == "$id" ) ]] || return 1
+              owner=$(docker container inspect --format '{{index .Config.Labels "org.kome.ws503.run"}}/{{index .Config.Labels "org.kome.ws503.unit"}}' "$seen") || return 1
+              [[ $owner == "$GITHUB_RUN_ID/$label" ]] || return 1
+              docker container rm --force --volumes "$seen" >/dev/null || return 1
+            fi
+            seen=$(docker container ls -aq --no-trunc --filter "name=^/${name}$") || return 1
+            [[ -z $seen ]] || return 1
+            name='' id='' label=''
+          }
+          clean_work() {
+            [[ $work == "$RUNNER_TEMP"/ws503-incident.* && -d $work && ! -L $work ]] || return 1
+            rm -rf -- "$work"
+            [[ ! -e $work ]]
+          }
+          on_exit() {
+            local rc=$?
+            trap - EXIT
+            if (( ! disposed )); then
+              if ! clean_container || ! clean_work; then printf 'WS503_BLOCKED cleanup unverified\n' >&2; fi
+              (( rc != 0 )) || rc=1
+            fi
+            exit "$rc"
+          }
+          trap on_exit EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+
+          # Online acquisition is a separate host stage using only approved public pins.
+          # It does not run tests. Compile after provenance/mod checks with downloads off.
+          mkdir -p -- "$DOCKER_CONFIG" "$bundle"
+          [[ $(go version) == 'go version go1.26.5 linux/amd64' ]] || block toolchain-version
+          (
+            cd -- "$source"
+            export GOPROXY='https://proxy.golang.org' GOSUMDB='sum.golang.org'
+            go mod download
+            go mod verify
+            git diff --exit-code -- go.mod go.sum
+            export GOPROXY=off GOSUMDB=off
+            go test -c -p 1 -buildvcs=false -o "$bundle/incident.test" ./internal/incidentlifecycle
+            go test -c -p 1 -buildvcs=false -o "$bundle/store.test" ./internal/store
+            git diff --exit-code -- go.mod go.sum
+          ) >"$work/compile.log" 2>&1 || block pinned-preparation
+          timeout --kill-after=5s 120s docker pull --platform linux/amd64 "$image" >"$work/pull.log" 2>&1 || block pinned-image
+          image_id=$(docker image inspect --format '{{.Id}}' "$image")
+          [[ $image_id =~ ^sha256:[0-9a-f]{64}$ ]] || block image-id
+          chmod 0755 "$bundle"
+          chmod 0555 "$bundle/incident.test" "$bundle/store.test"
+          export GOPROXY=off GOSUMDB=off
+
+          # Final execution receives only test executables, never the workspace, DDL,
+          # DSN, token, database service, Docker socket, or other host mounts.
+          for unit in incident store; do
+            new_name="ws503-$GITHUB_RUN_ID-$unit"
+            prior=$(docker container ls -aq --filter "name=^/${new_name}$") || block docker-list
+            [[ -z $prior ]] || block name-collision
+            label=$unit name=$new_name
+            filter=$(python3 -I -B "$verify" filter "$label")
+            id=$(docker container create --pull=never --platform linux/amd64 --name "$name" \
+              --label "org.kome.ws503.run=$GITHUB_RUN_ID" --label "org.kome.ws503.unit=$label" \
+              --network none --read-only --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
+              --no-healthcheck --pids-limit 128 --memory 256m --cpus 1 \
+              --log-driver local --log-opt max-size=1m --log-opt max-file=1 \
+              --tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777,size=16m \
+              --env PATH=/usr/bin:/bin --env HOME=/tmp --env GOMAXPROCS=2 --env TZ=UTC \
+              --mount "type=bind,src=$bundle,dst=/bundle,readonly" \
+              --entrypoint "/bundle/$label.test" "$image" \
+              -test.v=test2json "-test.run=$filter" -test.count=1 -test.timeout=40s \
+              2>"$work/create.log") || block container-create
+            [[ $id =~ ^[0-9a-f]{64}$ ]] || block container-id
+            docker container inspect --format '{{json .}}' "$id" |
+              python3 -I -B "$verify" container "$label" created "$image_id" "$bundle" "$GITHUB_RUN_ID"
+            (ulimit -f 256; timeout --kill-after=3s 55s docker container start -a "$id") \
+              >"$work/test.out" 2>&1 || block selected-test-or-timeout
+            docker container inspect --format '{{json .}}' "$id" |
+              python3 -I -B "$verify" container "$label" exited "$image_id" "$bundle" "$GITHUB_RUN_ID"
+            go tool test2json -p "$label" <"$work/test.out" >"$work/test.json" 2>"$work/parse.log" || block event-parse
+            python3 -I -B "$verify" events "$label" "$work/test.json"
+            clean_container || block exact-container-cleanup
+          done
+          clean_work || block exact-temp-cleanup
+          disposed=1
+          printf 'WS503_FINAL PASS incident=7 store_regression=8 nested=2 skipped=0 cleanup=verified synthetic_only=yes\n'
