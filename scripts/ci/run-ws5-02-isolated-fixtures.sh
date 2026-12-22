@@ -5,9 +5,34 @@ export LC_ALL=C
 
 blocked() { printf 'WS502_BLOCKED %s\n' "$1" >&2; exit 1; }
 
+stage=ACQUIRE
+operation=PREPARE
+stage_begin() {
+  case "$1" in
+    ACQUIRE|COMPILE|DB_READY|SERVER_SETTINGS|DB_INVENTORY|DB_IDENTITY|CASE_SETUP|CASE_RUN|CASE_VERIFY|CLEANUP)
+      stage=$1 ;;
+    *) stage=UNKNOWN ;;
+  esac
+  stage_operation "$2"
+  printf 'WS502_STAGE stage=%s status=BEGIN\n' "$stage" >&2 || :
+}
+stage_operation() {
+  case "$1" in
+    PREPARE|READ|COMPARE|EXECUTE|VERIFY|DISPOSE) operation=$1 ;;
+    *) operation=UNKNOWN ;;
+  esac
+}
+stage_ok() {
+  printf 'WS502_STAGE stage=%s status=OK\n' "$stage" >&2 || :
+}
+stage_failure() {
+  printf 'WS502_FAIL stage=%s operation=%s rc=%d\n' "$stage" "$operation" "$1" >&2 || :
+}
+
 readonly image='docker.io/library/mariadb@sha256:d36f18d65a0459510b8b0f643b226a6d299e3206486e2b64ff20754a6d291707'
 readonly parent='TestWS502ChannelTestMariaDBFixture'
 readonly -a cases=(accept revoked concurrent ack-lost result-not-written reopen)
+stage_begin ACQUIRE PREPARE
 [[ -n ${1:-} && -n ${RUNNER_TEMP:-} && ${GITHUB_RUN_ID:-} =~ ^[1-9][0-9]{0,19}$ ]] || blocked arguments
 source_root=$(realpath -e -- "$1")
 controls=$(dirname "$(realpath -e -- "$0")")
@@ -56,10 +81,17 @@ cleanup_work() {
 on_exit() {
   local code=$?
   trap - EXIT
+  if (( code != 0 )); then stage_failure "$code"; fi
   if (( ! removed )); then
+    stage_begin CLEANUP DISPOSE
     if cleanup_case && cleanup_work; then
-      (( code != 0 )) || code=1
+      stage_ok
+      if (( code == 0 )); then
+        stage_failure 1
+        code=1
+      fi
     else
+      stage_failure 1
       printf 'WS502_BLOCKED cleanup could not be verified\n' >&2
       code=1
     fi
@@ -79,6 +111,8 @@ export DOCKER_HOST=unix:///var/run/docker.sock
 export DOCKER_CONFIG="$work/docker" GOCACHE="$work/gocache" GOMODCACHE="$work/modules"
 mkdir -p -- "$DOCKER_CONFIG" "$input/internal/httpapi" "$input/internal/notifications/testdata"
 [[ $(go version) == 'go version go1.26.5 linux/amd64' ]] || blocked wrong-toolchain
+stage_ok
+stage_begin COMPILE EXECUTE
 (
   cd -- "$source_root"
   export GOPROXY='https://proxy.golang.org' GOSUMDB='sum.golang.org'
@@ -90,6 +124,8 @@ mkdir -p -- "$DOCKER_CONFIG" "$input/internal/httpapi" "$input/internal/notifica
   go test -p 1 -buildvcs=false -c -o "$input/ws502.test" ./internal/httpapi
   git diff --exit-code -- go.mod go.sum
 ) >"$work/compile.log" 2>&1 || blocked pinned-acquisition-or-compile
+stage_ok
+stage_begin ACQUIRE EXECUTE
 timeout --kill-after=5s 120s docker pull --platform linux/amd64 "$image" >"$work/pull.log" 2>&1 || blocked image-acquisition
 export GOPROXY=off
 image_id=$(docker image inspect --format '{{.Id}}' "$image")
@@ -120,7 +156,9 @@ chmod 0755 "$input" "$input/internal" "$input/internal/"{httpapi,notifications,n
 # Only the compiled test and three frozen non-secret fixtures plus bootstrap are
 # available inside the container. The host workspace, Docker socket, CI token
 # and runner credentials are not passed.
+stage_ok
 for contrast in "${cases[@]}"; do
+  stage_begin DB_READY PREPARE
   candidate="ws502-$GITHUB_RUN_ID-$contrast"
   prior=$(docker container ls -aq --filter "name=^/${candidate}$") || blocked docker-list
   [[ -z $prior ]] || blocked container-name-collision
@@ -156,7 +194,10 @@ for contrast in "${cases[@]}"; do
     sleep 1
   done
   (( ready == 1 )) || blocked socket-readiness
+  stage_ok
+  stage_begin SERVER_SETTINGS READ
   server=$(sql --execute="SELECT CONCAT_WS('|',SUBSTRING_INDEX(VERSION(),'-',1),@@skip_networking,@@event_scheduler,@@local_infile)" 2>/dev/null)
+  stage_operation COMPARE
   if [[ $server != '11.8.9|ON|DISABLED|OFF' ]]; then
     version_match=unknown network_match=unknown scheduler_match=unknown local_infile_match=unknown
     if [[ $server != *$'\n'* && $server =~ ^([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)$ ]]; then
@@ -171,6 +212,8 @@ for contrast in "${cases[@]}"; do
     blocked server-settings
   fi
 
+  stage_ok
+  stage_begin CASE_SETUP PREPARE
   # Separately owned DB and nonce for every contrast. Use MariaDB 11.8 Unix
   # peer identity mapping to not give the test a password or root identity.
   nonce=$(python3 -I -B -c 'import secrets; print(secrets.token_hex(16))')
@@ -188,6 +231,8 @@ SQL
   printf '%s' "$nonce" | timeout --kill-after=2s 5s docker exec -i "$current_id" /bin/bash -c \
     'set -e; umask 077; cat > "$1/nonce"; chmod 0444 "$1/nonce"; test -S "$1/mariadb.sock"' _ "/fixture/$contrast" \
     >"$work/nonce.log" 2>&1 || blocked fixture-marker
+  stage_ok
+  stage_begin DB_INVENTORY READ
   inventory=$(sql --execute="
 SELECT CONCAT_WS('|',
  (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='autostream_ws5_02_fixture'),
@@ -196,12 +241,18 @@ SELECT CONCAT_WS('|',
  (SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA='autostream_ws5_02_fixture'),
  (SELECT COUNT(*) FROM autostream_ws5_02_fixture.ws5_02_fixture_marker WHERE singleton=1),
  (SELECT COUNT(*) FROM autostream_ws5_02_fixture.ws5_02_effect_journal));" 2>/dev/null)
+  stage_operation COMPARE
   [[ $inventory == '2|2|0|0|1|0' ]] || blocked fixture-inventory
+  stage_ok
+  stage_begin DB_IDENTITY READ
   identity=$(timeout --kill-after=2s 5s docker exec --user 65534:65534 "$current_id" \
     mariadb --no-defaults --protocol=SOCKET --socket="$sock" --user=ws5_02_test \
     --batch --skip-column-names --silent --execute="SELECT CONCAT_WS('|',CURRENT_USER(),@@external_user)" 2>/dev/null)
+  stage_operation COMPARE
   [[ $identity == 'ws5_02_test@localhost|nobody' ]] || blocked fixture-principal
 
+  stage_ok
+  stage_begin CASE_RUN EXECUTE
   # Run only the exact child of the exact parent; no fallback and no other suite.
   # Raw output stays in job-local bounded temporary storage.
   (
@@ -210,17 +261,24 @@ SELECT CONCAT_WS('|',
       /usr/bin/env -i HOME=/tmp PATH=/usr/bin:/bin GOMAXPROCS=2 AUTOSTREAM_WS5_02_FIXTURE_ROOT=/fixture \
       /input/ws502.test -test.v=test2json "-test.run=^$parent$/^$contrast$" -test.count=1 -test.timeout=45s
   ) >"$work/test.out" 2>&1 || blocked contrast-failed-or-timeout
+  stage_ok
+  stage_begin CASE_VERIFY VERIFY
   go tool test2json -p ws502 <"$work/test.out" >"$work/test.json" 2>"$work/parse.log" ||
     blocked test-events-unreadable
   python3 -I -B "$verifier" events "$contrast" "$work/test.json"
+  stage_ok
+  stage_begin CLEANUP DISPOSE
   # Runtime inspection admitted no Docker volume or unreviewed mount.
   cleanup_case || blocked exact-container-cleanup
+  stage_ok
   (( status += 1 ))
   printf 'WS502_CONTRAST %s PASS_AND_DISPOSED\n' "$contrast"
 done
 (( status == 6 )) || blocked contrast-count
 # The run's transient Docker containers/tmpfs, binary and local raw logs must
 # be gone before final PASS. A killed job with no end receipt is not a PASS.
+stage_begin CLEANUP DISPOSE
 cleanup_work || blocked exact-temp-cleanup
 removed=1
+stage_ok
 printf 'WS502_FINAL PASS contrasts=6 skipped=0 cleanup=verified synthetic_only=yes\n'
