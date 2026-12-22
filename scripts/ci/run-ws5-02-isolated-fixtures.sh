@@ -40,7 +40,16 @@ cleanup_case() {
 
 cleanup_work() {
   [[ $work == "$RUNNER_TEMP"/ws502-job.* && -d $work && ! -L $work ]] || return 1
-  rm -rf -- "$work"
+  local modcache="$work/modules"
+  [[ -O $work && $(realpath -e -- "$work") == "$work" && ! -L $modcache ]] || return 1
+  if [[ -e $modcache ]]; then
+    [[ -d $modcache && -O $modcache && $(realpath -e -- "$modcache") == "$modcache" ]] || return 1
+    ( cd -- "$work" &&
+      GOMODCACHE="$modcache" GOCACHE="$work/gocache" GOENV=off GOWORK=off GOTOOLCHAIN=local \
+        GOPROXY=off GOSUMDB=off timeout --kill-after=2s 30s go clean -modcache ) || return 1
+    [[ ! -e $modcache && ! -L $modcache ]] || return 1
+  fi
+  rm -rf -- "$work" || return 1
   [[ ! -e $work ]]
 }
 
@@ -148,7 +157,19 @@ for contrast in "${cases[@]}"; do
   done
   (( ready == 1 )) || blocked socket-readiness
   server=$(sql --execute="SELECT CONCAT_WS('|',SUBSTRING_INDEX(VERSION(),'-',1),@@skip_networking,@@event_scheduler,@@local_infile)" 2>/dev/null)
-  [[ $server == '11.8.9|1|DISABLED|0' ]] || blocked server-settings
+  if [[ $server != '11.8.9|1|DISABLED|0' ]]; then
+    version_match=unknown network_match=unknown scheduler_match=unknown local_infile_match=unknown
+    if [[ $server != *$'\n'* && $server =~ ^([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)$ ]]; then
+      version_match=no network_match=no scheduler_match=no local_infile_match=no
+      [[ ${BASH_REMATCH[1]} == '11.8.9' ]] && version_match=yes
+      [[ ${BASH_REMATCH[2]} == '1' ]] && network_match=yes
+      [[ ${BASH_REMATCH[3]} == 'DISABLED' ]] && scheduler_match=yes
+      [[ ${BASH_REMATCH[4]} == '0' ]] && local_infile_match=yes
+    fi
+    printf 'WS502_SETTINGS_MATCH version=%s skip_networking=%s event_scheduler=%s local_infile=%s\n' \
+      "$version_match" "$network_match" "$scheduler_match" "$local_infile_match" >&2
+    blocked server-settings
+  fi
 
   # Separately owned DB and nonce for every contrast. Use MariaDB 11.8 Unix
   # peer identity mapping to not give the test a password or root identity.
