@@ -151,6 +151,11 @@ func (s *Server) testNotificationChannel(w http.ResponseWriter, r *http.Request)
 	if !s.authorizeAdmin(w, r, adminScopeNotificationsManage) {
 		return
 	}
+	// An explicitly requested lifecycle attempt never uses the legacy notifier.
+	if len(r.Header.Values(notificationLifecycleHeader)) != 0 {
+		s.dispatchNotificationChannelTestEffect(w, r)
+		return
+	}
 	channel, err := s.store.GetNotificationChannel(r.Context(), r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"code": "not_found"})
