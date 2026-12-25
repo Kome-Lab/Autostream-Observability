@@ -110,6 +110,9 @@ func (s *Server) approveRemediationAction(w http.ResponseWriter, r *http.Request
 	if !s.authorizeAdmin(w, r, adminScopeRemediationApprove) {
 		return
 	}
+	if s.dispatchFixtureLocalAttempt(w, r, "approve") {
+		return
+	}
 	action, err := s.store.GetRemediationAction(r.Context(), r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"code": "not_found"})
@@ -130,6 +133,9 @@ func (s *Server) approveRemediationAction(w http.ResponseWriter, r *http.Request
 
 func (s *Server) executeRemediationAction(w http.ResponseWriter, r *http.Request) {
 	if !s.authorizeAdmin(w, r, adminScopeRemediationExecute) {
+		return
+	}
+	if s.dispatchFixtureLocalAttempt(w, r, "execute") {
 		return
 	}
 	action, err := s.store.GetRemediationAction(r.Context(), r.PathValue("id"))
