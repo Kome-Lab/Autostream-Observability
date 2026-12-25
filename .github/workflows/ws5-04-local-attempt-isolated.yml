@@ -1,0 +1,83 @@
+name: WS5-04 local Attempt isolated verification
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Separately approved exact seven-path signed R3 candidate commit
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ws5-04-local-attempt-isolated
+  cancel-in-progress: false
+
+jobs:
+  three-synthetic-parents:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    env:
+      SOURCE_SHA: ${{ inputs.source_sha }}
+      APPROVED_SOURCE_SHA: ${{ vars.WS504_APPROVED_SOURCE_SHA }}
+      APPROVED_WORKFLOW_SHA: ${{ vars.WS504_APPROVED_WORKFLOW_SHA }}
+      APPROVED_OPERATOR_ID: ${{ vars.WS504_OPERATOR_ID }}
+      APPROVED_RUN_NUMBER: ${{ vars.WS504_APPROVED_RUN_NUMBER }}
+      GOTOOLCHAIN: local
+      GOWORK: 'off'
+      GOTELEMETRY: 'off'
+      GOMAXPROCS: '2'
+      GOENV: 'off'
+      GOFLAGS: '-mod=readonly'
+      GONOPROXY: ''
+      GONOSUMDB: ''
+      GOPRIVATE: ''
+      GOINSECURE: ''
+      GOVCS: '*:off'
+      CGO_ENABLED: '0'
+      GOOS: linux
+      GOARCH: amd64
+    steps:
+      - name: Diagnose admission before checkout or acquisition
+        run: |
+          set -euo pipefail
+          block() { printf 'WS504_ADMISSION_BLOCKED gate=%s\n' "$1" >&2; exit 1; }
+          oid() { [[ $1 =~ ^[a-f0-9]{40}$ ]]; }
+          number() { [[ $1 =~ ^[1-9][0-9]{0,19}$ ]]; }
+          [[ ${GITHUB_REPOSITORY:-} == Kome-Lab/Autostream-Observability ]] || block repository
+          [[ ${GITHUB_EVENT_NAME:-} == workflow_dispatch ]] || block event
+          [[ ${GITHUB_REF:-} == refs/heads/main ]] || block ref
+          [[ ${GITHUB_WORKFLOW_REF:-} == Kome-Lab/Autostream-Observability/.github/workflows/ws5-04-local-attempt-isolated.yml@refs/heads/main ]] || block workflow_ref
+          [[ ${GITHUB_RUN_ATTEMPT:-} == 1 ]] || block attempt
+          oid "${GITHUB_WORKFLOW_SHA:-}" && oid "$APPROVED_WORKFLOW_SHA" &&
+            [[ $GITHUB_WORKFLOW_SHA == "$APPROVED_WORKFLOW_SHA" && $GITHUB_SHA == "$GITHUB_WORKFLOW_SHA" ]] || block workflow_sha
+          oid "$SOURCE_SHA" && oid "$APPROVED_SOURCE_SHA" && [[ $SOURCE_SHA == "$APPROVED_SOURCE_SHA" ]] || block source_sha
+          number "${GITHUB_ACTOR_ID:-}" && number "$APPROVED_OPERATOR_ID" && [[ $GITHUB_ACTOR_ID == "$APPROVED_OPERATOR_ID" ]] || block actor_id
+          number "${GITHUB_RUN_NUMBER:-}" && number "$APPROVED_RUN_NUMBER" && [[ $GITHUB_RUN_NUMBER == "$APPROVED_RUN_NUMBER" ]] || block run_number
+          number "${GITHUB_RUN_ID:-}" || block run_id
+          [[ ${RUNNER_ENVIRONMENT:-} == github-hosted ]] || block runner
+          printf 'WS504_ADMISSION_MATCHED run_id=%s run_number=%s attempt=1\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_NUMBER"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: ws504-controls
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source_sha }}
+          path: ws504-source
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Recheck source, reviewed tree, and admission binding
+        run: python3 -I -B ws504-controls/scripts/ci/verify-ws5-04-isolated.py source ws504-controls ws504-source
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.26.5'
+          cache: false
+      - name: Acquire pinned inputs, compile, and verify three isolated parents
+        run: bash ws504-controls/scripts/ci/run-ws5-04-isolated-fixtures.sh ws504-source
