@@ -181,6 +181,41 @@ def _container_require_all(checks):
                 pass
 
 
+def _cap_add_failure_class(h):
+    # Diagnostic only. Never use the representation mapping for admission.
+    if "CapAdd" not in h:
+        return "UNAVAILABLE"
+    raw = h["CapAdd"]
+    if type(raw) is not list or any(type(v) is not str for v in raw):
+        return "DUPLICATE_OR_TYPE"
+    # Classify exact strings only. No case-folding, trimming or aliases.
+    prefixed = {"CAP_" + v: v for v in CAPS}
+    mapped = [prefixed.get(v, v) for v in raw]
+    if len(set(raw)) != len(raw) or len(set(mapped)) != len(mapped):
+        return "DUPLICATE_OR_TYPE"
+    if len(mapped) != len(CAPS) or set(mapped) != CAPS:
+        return "MISSING_OR_EXTRA"
+    if all(v in CAPS for v in raw):
+        return "BARE_EXACT_FIVE"
+    if all(v in prefixed for v in raw):
+        return "PREFIXED_EXACT_FIVE"
+    return "MIXED_EXACT_FIVE"
+
+
+def _report_cap_add_after_denial(h):
+    # Called only after the original admission path has irrevocably denied.
+    # The only output is one of the fixed enum literals, never raw proof.
+    try:
+        classification = _cap_add_failure_class(h)
+    except Exception:
+        classification = "UNAVAILABLE"
+    try:
+        print("WS504_CAP_ADD_CLASS " + classification, file=sys.stderr)
+    except Exception:
+        # A diagnostic sink failure must not replace or reverse the denial.
+        pass
+
+
 def container(image_path, case, bundle, run_id, state):
     # Malformed proof is always a hard failure, including malformed input
     # encountered before the predicate list can be evaluated.
@@ -246,7 +281,11 @@ def container(image_path, case, bundle, run_id, state):
             ("BIND_READONLY", lambda: bindings[0]["RW"] is False),
             ("MOUNT_TYPES_DESTS", lambda: all(m["Type"] in {"bind", "tmpfs"} and (m["Type"] != "tmpfs" or m["Destination"] in TMPFS) for m in r["Mounts"])),
         ))
+    except SystemExit:
+        _report_cap_add_after_denial(h)
+        raise
     except Exception:
+        _report_cap_add_after_denial(h)
         # Do not expose input-derived traceback contents. The original guard
         # also denied all exceptions; malformed input remains a nonzero exit.
         raise SystemExit("WS504_BLOCKED missing or malformed proof") from None
