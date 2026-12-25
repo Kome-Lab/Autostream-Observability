@@ -155,39 +155,101 @@ def modules(path):
     print("WS504_MODULE_PINS_MATCHED root_and_lifecycle=2")
 
 
+def _container_diagnostic(label, predicate):
+    # Labels are fixed source literals; never print input values or exceptions.
+    try:
+        result = bool(predicate())
+    except Exception:
+        print("WS504_CONTAINER_CHECK " + label + " UNAVAILABLE", file=sys.stderr)
+        raise
+    print("WS504_CONTAINER_CHECK " + label + (" MATCH" if result else " MISMATCH"), file=sys.stderr)
+    return result
+
+
+def _container_require_all(checks):
+    # Keep the original ordered, short-circuit admission decision. Any remaining
+    # evaluations are diagnostics only, after denial is already irrevocable.
+    pending = iter(checks)
+    try:
+        require(all(_container_diagnostic(label, test) for label, test in pending),
+                "isolated container runtime evidence differs")
+    finally:
+        for label, test in pending:
+            try:
+                _container_diagnostic(label, test)
+            except Exception:
+                pass
+
+
 def container(image_path, case, bundle, run_id, state):
-    r = json.load(sys.stdin)
-    images = json.loads(image_path.read_text(encoding="utf-8"))
-    require(len(images) == 1, "image metadata differs")
-    i = images[0]
-    h, c, n = r["HostConfig"], r["Config"], r["NetworkSettings"]
-    status = r["State"]
-    labels = c["Labels"]
-    bindings = [m for m in r["Mounts"] if m["Type"] == "bind"]
-    require(
-        i["Os"] == "linux" and i["Architecture"] == "amd64"
-        and any(d.endswith("@" + IMAGE.split("@")[1]) for d in i["RepoDigests"])
-        and re.fullmatch(r"sha256:[0-9a-f]{64}", i["Id"])
-        and r["Image"] == i["Id"] and c["Image"] == IMAGE
-        and case in PARENTS and number(run_id) and state in {"created", "running"}
-        and status["Status"] == state and status["Running"] is (state == "running")
-        and labels["org.kome.ws504.run"] == run_id and labels["org.kome.ws504.case"] == case
-        and c["Entrypoint"] == ["/bin/bash"] and c["Cmd"] == ["/input/boot.sh", case]
-        and c["Env"] == i["Config"]["Env"]
-        and not any(re.search(r"(?i)(password|token|secret|dsn)", x.split("=", 1)[0]) for x in c["Env"])
-        and h["NetworkMode"] == "none" and set(n["Networks"] or {}) <= {"none"}
-        and not h["PortBindings"] and not h["PublishAllPorts"] and not any((n["Ports"] or {}).values())
-        and not h["Privileged"] and h["ReadonlyRootfs"] and not h["Devices"] and not h["DeviceRequests"]
-        and h["PidMode"] != "host" and h["IpcMode"] != "host"
-        and set(h["Tmpfs"]) == TMPFS
-        and all("noexec" in opt and "nosuid" in opt and "nodev" in opt for opt in h["Tmpfs"].values())
-        and h["CapDrop"] == ["ALL"] and set(h["CapAdd"]) == CAPS and "no-new-privileges" in str(h["SecurityOpt"])
-        and h["PidsLimit"] == 128 and h["Memory"] == 2 * 1024**3 and h["NanoCpus"] == 10**9
-        and len(bindings) == 1 and bindings[0]["Destination"] == "/input"
-        and bindings[0]["Source"] == bundle and bindings[0]["RW"] is False
-        and all(m["Type"] in {"bind", "tmpfs"} and (m["Type"] != "tmpfs" or m["Destination"] in TMPFS)
-                for m in r["Mounts"]), "isolated container runtime evidence differs",
-    )
+    # Malformed proof is always a hard failure, including malformed input
+    # encountered before the predicate list can be evaluated.
+    try:
+        r = json.load(sys.stdin)
+        images = json.loads(image_path.read_text(encoding="utf-8"))
+    except Exception:
+        print("WS504_CONTAINER_CHECK INPUT_JSON UNAVAILABLE", file=sys.stderr)
+        raise SystemExit("WS504_BLOCKED missing or malformed proof") from None
+    print("WS504_CONTAINER_CHECK INPUT_JSON MATCH", file=sys.stderr)
+    try:
+        require(_container_diagnostic("IMAGE_COUNT", lambda: len(images) == 1), "image metadata differs")
+        i = images[0]
+        h, c, n = r["HostConfig"], r["Config"], r["NetworkSettings"]
+        status = r["State"]
+        labels = c["Labels"]
+        bindings = [m for m in r["Mounts"] if m["Type"] == "bind"]
+    except Exception:
+        print("WS504_CONTAINER_CHECK INPUT_STRUCTURE UNAVAILABLE", file=sys.stderr)
+        raise SystemExit("WS504_BLOCKED missing or malformed proof") from None
+    print("WS504_CONTAINER_CHECK INPUT_STRUCTURE MATCH", file=sys.stderr)
+    try:
+        _container_require_all((
+            ("IMAGE_OS", lambda: i["Os"] == "linux"),
+            ("IMAGE_ARCH", lambda: i["Architecture"] == "amd64"),
+            ("IMAGE_DIGEST", lambda: any(d.endswith("@" + IMAGE.split("@")[1]) for d in i["RepoDigests"])),
+            ("IMAGE_ID_FORMAT", lambda: re.fullmatch(r"sha256:[0-9a-f]{64}", i["Id"])),
+            ("IMAGE_ID_MATCH", lambda: r["Image"] == i["Id"]),
+            ("IMAGE_REF", lambda: c["Image"] == IMAGE),
+            ("CASE", lambda: case in PARENTS),
+            ("RUN_ID", lambda: number(run_id)),
+            ("REQUESTED_STATE", lambda: state in {"created", "running"}),
+            ("STATE_STATUS", lambda: status["Status"] == state),
+            ("STATE_RUNNING", lambda: status["Running"] is (state == "running")),
+            ("LABEL_RUN", lambda: labels["org.kome.ws504.run"] == run_id),
+            ("LABEL_CASE", lambda: labels["org.kome.ws504.case"] == case),
+            ("ENTRYPOINT", lambda: c["Entrypoint"] == ["/bin/bash"]),
+            ("CMD", lambda: c["Cmd"] == ["/input/boot.sh", case]),
+            ("ENV_MATCH", lambda: c["Env"] == i["Config"]["Env"]),
+            ("ENV_NAMES", lambda: not any(re.search(r"(?i)(password|token|secret|dsn)", x.split("=", 1)[0]) for x in c["Env"])),
+            ("NETWORK_MODE", lambda: h["NetworkMode"] == "none"),
+            ("NETWORKS", lambda: set(n["Networks"] or {}) <= {"none"}),
+            ("PORT_BINDINGS", lambda: not h["PortBindings"]),
+            ("PUBLISH_PORTS", lambda: not h["PublishAllPorts"]),
+            ("NETWORK_PORTS", lambda: not any((n["Ports"] or {}).values())),
+            ("PRIVILEGED", lambda: not h["Privileged"]),
+            ("READONLY_ROOT", lambda: h["ReadonlyRootfs"]),
+            ("DEVICES", lambda: not h["Devices"]),
+            ("DEVICE_REQUESTS", lambda: not h["DeviceRequests"]),
+            ("PID_MODE", lambda: h["PidMode"] != "host"),
+            ("IPC_MODE", lambda: h["IpcMode"] != "host"),
+            ("TMPFS_PATHS", lambda: set(h["Tmpfs"]) == TMPFS),
+            ("TMPFS_OPTIONS", lambda: all("noexec" in opt and "nosuid" in opt and "nodev" in opt for opt in h["Tmpfs"].values())),
+            ("CAP_DROP", lambda: h["CapDrop"] == ["ALL"]),
+            ("CAP_ADD", lambda: set(h["CapAdd"]) == CAPS),
+            ("SECURITY_OPT", lambda: "no-new-privileges" in str(h["SecurityOpt"])),
+            ("PIDS_LIMIT", lambda: h["PidsLimit"] == 128),
+            ("MEMORY", lambda: h["Memory"] == 2 * 1024**3),
+            ("NANO_CPUS", lambda: h["NanoCpus"] == 10**9),
+            ("BIND_COUNT", lambda: len(bindings) == 1),
+            ("BIND_DEST", lambda: bindings[0]["Destination"] == "/input"),
+            ("BIND_SOURCE", lambda: bindings[0]["Source"] == bundle),
+            ("BIND_READONLY", lambda: bindings[0]["RW"] is False),
+            ("MOUNT_TYPES_DESTS", lambda: all(m["Type"] in {"bind", "tmpfs"} and (m["Type"] != "tmpfs" or m["Destination"] in TMPFS) for m in r["Mounts"])),
+        ))
+    except Exception:
+        # Do not expose input-derived traceback contents. The original guard
+        # also denied all exceptions; malformed input remains a nonzero exit.
+        raise SystemExit("WS504_BLOCKED missing or malformed proof") from None
     print("WS504_CONTAINER_MATCHED case=" + case + " state=" + state + " network=none socket_only=yes")
 
 
