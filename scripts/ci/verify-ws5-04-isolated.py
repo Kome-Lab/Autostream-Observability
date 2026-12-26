@@ -181,6 +181,16 @@ def _container_require_all(checks):
                 pass
 
 
+def _cap_add_exact_form(raw):
+    # Preserve the old set-construction failure path for malformed evidence.
+    observed = set(raw)
+    # Accept exactly one homogeneous spelling of the same five capabilities.
+    # No normalization or diagnostic classification participates in admission.
+    return (type(raw) is list and len(raw) == 5
+            and all(type(v) is str for v in raw)
+            and (observed == CAPS or observed == {"CAP_" + v for v in CAPS}))
+
+
 def _cap_add_failure_class(h):
     # Diagnostic only. Never use the representation mapping for admission.
     if "CapAdd" not in h:
@@ -270,7 +280,7 @@ def container(image_path, case, bundle, run_id, state):
             ("TMPFS_PATHS", lambda: set(h["Tmpfs"]) == TMPFS),
             ("TMPFS_OPTIONS", lambda: all("noexec" in opt and "nosuid" in opt and "nodev" in opt for opt in h["Tmpfs"].values())),
             ("CAP_DROP", lambda: h["CapDrop"] == ["ALL"]),
-            ("CAP_ADD", lambda: set(h["CapAdd"]) == CAPS),
+            ("CAP_ADD", lambda: _cap_add_exact_form(h["CapAdd"])),
             ("SECURITY_OPT", lambda: "no-new-privileges" in str(h["SecurityOpt"])),
             ("PIDS_LIMIT", lambda: h["PidsLimit"] == 128),
             ("MEMORY", lambda: h["Memory"] == 2 * 1024**3),
