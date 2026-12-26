@@ -141,7 +141,7 @@ for contrast in "${cases[@]}"; do
     --tmpfs /fixture:rw,noexec,nosuid,nodev,mode=0755,size=16m \
     --tmpfs /run/mysqld:rw,noexec,nosuid,nodev,mode=0755,size=16m \
     --tmpfs /var/lib/mysql:rw,noexec,nosuid,nodev,mode=0755,size=768m \
-    --log-driver local --log-opt max-size=1m --log-opt max-file=1 \
+    --log-driver local --log-opt max-size=1m --log-opt max-file=1 --log-opt compress=false \
     --mount "type=bind,src=$input,dst=/input,readonly" \
     --entrypoint /bin/bash "$image" /input/boot.sh "$contrast") || blocked container-create
   [[ $current_id =~ ^[a-f0-9]{64}$ ]] || blocked container-identity
