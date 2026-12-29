@@ -18,7 +18,13 @@
     "scripts/ci/verify_ws5_boundary.py": "f8ee8d21b006f83c47cf65b72717fd7decf805b30ba95156c88f6e282bbc18fc",
     "scripts/ci/verify_ws5_events.py": "aadbf7ee8d673c2588e7bb9af9cc7842023998e36315f2774d7a84b26b480fe9",
     "scripts/ci/verify_ws5_exact_delta.py": "c3371f57fdbb0c57be425024358c01d8d9dabedab25e9d90f61f5aa4c1b8f66c",
-    "scripts/ci/ws5-required-tests.txt": "de466b790171ccadf1b179dc96b5e382bfeb191fa668140faecc68bec5b81290"
+    "scripts/ci/ws5-required-tests.txt": "de466b790171ccadf1b179dc96b5e382bfeb191fa668140faecc68bec5b81290",
+    "internal/incidentlifecycle/recorder.go": "a0fba79640b9b8293abfe97857f8186fc28d39dcb1bd7c8b9286c8614d3f9b0d", 
+    "internal/incidentlifecycle/recorder_test.go": "2186874a4bdaed96166f7b5cb03467dcdb88cc1a8c1909bd441b071e061aee0a", 
+    "internal/incidentlifecycle/testdata/ws503-mariadb-fixture.sql": "2c14b7b1ed8f42bce0832d523b637d3de8ad35b825e80009134d1f7c6b0591f5", 
+    "internal/incidentlifecycle/transition.go": "b98badeb370599212793039d40b253916fd0d6c6d1c4e3d4c4b557c154588911", 
+    ".github/workflows/v3-ws503-incident.yml": "27868501aa183497de1bdb27a2a10fe6d9d7de9c736727483ce78d2cf7e31513",
+    "scripts/ci/verify_ws503_integrated.py": "6821f52832b619aeddb642a10d16e271d65f18e3ab71cb6b8083032bf4fb93ce"
   },
   "patches": {
     "go.mod": {
