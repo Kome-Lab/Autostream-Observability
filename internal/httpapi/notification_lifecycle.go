@@ -32,11 +32,32 @@ func (s *Server) dispatchNotificationEffect(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
+	if record.Effect.EffectID == notifications.ChannelTestFixtureEffectID {
+		writeJSON(w, http.StatusConflict, map[string]string{"code": "notification_effect_operation_conflict"})
+		return
+	}
 	// V3 uses only owner-resolved non-secret ContentRef. The legacy request body
 	// is not copied to the journal or interpreted as a provider receipt.
 	result, err := s.notificationEffects.Dispatch(r.Context(), record)
 	s.writeNotificationEffect(w, result, err)
 }
+
+// The current channel revision and immutable metadata are proved by the
+// injected owner adapter. The legacy channel row/timestamp and request body
+// are not evidence of the current configuration or a provider receipt.
+func (s *Server) dispatchNotificationChannelTestEffect(w http.ResponseWriter, r *http.Request) {
+	record, ok := s.notificationEffectRequest(w, r)
+	if !ok {
+		return
+	}
+	if !notifications.IsChannelTestFixtureEffect(record) || string(record.Effect.Target.ResourceID) != r.PathValue("id") {
+		writeJSON(w, http.StatusConflict, map[string]string{"code": "notification_effect_operation_conflict"})
+		return
+	}
+	result, err := s.notificationEffects.Dispatch(r.Context(), record)
+	s.writeNotificationEffect(w, result, err)
+}
+
 func (s *Server) inspectNotificationEffect(w http.ResponseWriter, r *http.Request) {
 	if !s.authorizeAdmin(w, r, adminScopeNotificationsRead) {
 		return

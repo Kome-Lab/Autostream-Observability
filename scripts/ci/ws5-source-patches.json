@@ -4,7 +4,7 @@
   "new": {
     ".github/workflows/v3-notification-effects.yml": "737618cf59bea381b79507b1f66256ed700c64d2ead6eba5d4cdf3e5bf216756",
     "docs/v3/notification-effects.md": "6e48fd9da4f52ae224080d1fb06dd17e57b05b5e0f04c0ea4798ba5ad042ee0e",
-    "internal/httpapi/notification_lifecycle.go": "469e4e33e2f4d6b1babba02370b539ef3f7bf160dddd2f90b8ca1beb6b06d55a",
+    "internal/httpapi/notification_lifecycle.go": "33152deef99417a1f52513f7fcf6034fedbdc781f162faf4359ee7d33ebc6b97",
     "internal/httpapi/notification_lifecycle_http_test.go": "a0cb6827eba8689922f03c9f82db9b330e0c238a5bad029448b107e976294aeb",
     "internal/notifications/effect_fixture_journal.go": "12ced596cc8cd6d1274c76cf20c1d00b4d43976cd102f96b598ea95d653847cb",
     "internal/notifications/effect_participation.go": "5dbec339ce5b37f1f7448abd75c2ee3addca585c1a84631f9f817c857d227797",
@@ -32,7 +32,13 @@
     "internal/remediation/local_attempt_mariadb_fixture_test.go": "cba8fa2cd47d177bc2397ec95426b89585be3608ab1004f9975ecca2de5740bf",
     "internal/remediation/testdata/ws504_fixture.sql": "ca787a3a5f4838e5612b6ba637c9c381d15138251d77f042576d15aa016460e3",
     "scripts/ci/verify_ws504_integrated.py": "94c503fbf58f9c083466ff1f9fdc2d9ec607e502126fe1d55e9a33e15d94d601",
-    ".github/workflows/v3-ws504-local-attempt.yml": "7a9d9e60423bbd93b38b8693f874be173de313ad011346e54e5848de501b3a96"
+    ".github/workflows/v3-ws504-local-attempt.yml": "7a9d9e60423bbd93b38b8693f874be173de313ad011346e54e5848de501b3a96",
+    "internal/httpapi/notification_channel_test_effect_mariadb_test.go": "e50b19c0a16c06d5ede19aca973c69204b8256762692d6d4bb4630af6cef57c2",
+    "internal/httpapi/notification_channel_test_effect_compat_test.go": "b73824e42bbe92070dcfaacadf76ec994108a403c17cc82c916044ff1ea3106e",
+    "internal/httpapi/testdata/ws5-02-mariadb-fixture.sql": "8ed3ac51f47ffe490a146a674000a7c7cfee7f44542ba5357f9e4770f263d604",
+    "internal/notifications/effect_mariadb_journal.go": "7c0accf17088aa0b3f61b7cb41cbc922bffad185d1d715b459eafd15ea17b0a9",
+    "scripts/ci/verify_ws502_integrated.py": "a4641e78cc2098585dc68a58a343c709c273a56c2902139087ddbbd4de2a86f9",
+    ".github/workflows/v3-ws502-channel-test.yml": "9c8c79a106d0a219ab0c26cc3374cf5d6c327c781c824801fcb2a18f7a9be24d"
   },
   "patches": {
     "go.mod": {
@@ -98,6 +104,16 @@
         {
           "old": "\tif !s.authorizeAdmin(w, r, adminScopeRemediationExecute) {\n\t\treturn\n\t}\n\taction, err := s.store.GetRemediationAction(r.Context(), r.PathValue(\"id\"))",
           "new": "\tif !s.authorizeAdmin(w, r, adminScopeRemediationExecute) {\n\t\treturn\n\t}\n\tif s.dispatchFixtureLocalAttempt(w, r, \"execute\") {\n\t\treturn\n\t}\n\taction, err := s.store.GetRemediationAction(r.Context(), r.PathValue(\"id\"))"
+        }
+      ]
+    },
+    "internal/httpapi/notification_channels.go": {
+      "before_sha256": "a5b50daae9240c0c5e0ec68b301de3ffcfbd2b368be65467825377057d135589",
+      "after_sha256": "8ae3060baf6fa8b1eb462477583a6d1da9c1abdbad11480faedd648c9283298f",
+      "edits": [
+        {
+          "old": "\tif !s.authorizeAdmin(w, r, adminScopeNotificationsManage) {\n\t\treturn\n\t}\n\tchannel, err := s.store.GetNotificationChannel(r.Context(), r.PathValue(\"id\"))",
+          "new": "\tif !s.authorizeAdmin(w, r, adminScopeNotificationsManage) {\n\t\treturn\n\t}\n\t// An explicitly requested lifecycle attempt never uses the legacy notifier.\n\tif len(r.Header.Values(notificationLifecycleHeader)) != 0 {\n\t\ts.dispatchNotificationChannelTestEffect(w, r)\n\t\treturn\n\t}\n\tchannel, err := s.store.GetNotificationChannel(r.Context(), r.PathValue(\"id\"))"
         }
       ]
     }
