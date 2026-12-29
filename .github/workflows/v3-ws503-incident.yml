@@ -21,6 +21,7 @@ jobs:
       github.repository == 'Kome-Lab/Autostream-Observability' &&
       ((github.event_name == 'pull_request' &&
         github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.number == 13 &&
         github.event.pull_request.head.ref == 'diag/ws5-03-integrated-ci-r3') ||
        (github.event_name == 'push' &&
         github.ref == 'refs/heads/v3-dev' &&
@@ -95,8 +96,19 @@ jobs:
             name='' id='' label=''
           }
           clean_work() {
-            [[ $work == "$RUNNER_TEMP"/ws503-incident.* && -d $work && ! -L $work ]] || return 1
-            rm -rf -- "$work"
+            [[ $work == "$RUNNER_TEMP"/ws503-incident.* && -d $work && ! -L $work &&
+               -O $work && $(realpath -e -- "$work") == "$work" ]] || return 1
+            local modcache="$work/gomod"
+            [[ ${GOMODCACHE:-} == "$modcache" && ${GOCACHE:-} == "$work/gocache" && ! -L $modcache ]] || return 1
+            if [[ -e $modcache ]]; then
+              [[ -d $modcache && -O $modcache && $(realpath -e -- "$modcache") == "$modcache" ]] || return 1
+              ( cd -- "$work"
+                GOMODCACHE="$modcache" GOCACHE="$work/gocache" GOENV=off GOWORK=off GOTOOLCHAIN=local \
+                  GOPROXY=off GOSUMDB=off timeout --kill-after=2s 30s go clean -modcache
+              ) || return 1
+              [[ ! -e $modcache && ! -L $modcache ]] || return 1
+            fi
+            rm -rf -- "$work" || return 1
             [[ ! -e $work ]]
           }
           on_exit() {

@@ -15,6 +15,8 @@ BASE_TREE = "03fa15011a3b20ab2369940e29e84eda3588b394"
 MERGED_BASE = "a7a18af8d33b78e87fbdb48704164602720c5fab"
 SOURCE = "bd196a2ce2d3fcad4589e29c12e3a6233afc2d21"
 SOURCE_TREE = "7d6efaf319e70cc67d972c3b2bb2e983b9f3add5"
+PRIOR_CI = "e035dfcf28782c8d88922f663e7734cea805550b"
+PRIOR_CI_TREE = "9975d67d0b3404ce06fa5e67888b24b1cd2464b2"
 CI_DELTA = {
     ".github/workflows/v3-ws503-incident.yml": "A",
     "scripts/ci/verify_ws503_integrated.py": "A",
@@ -95,12 +97,19 @@ def source(candidate):
     require(tree(candidate, SOURCE) == SOURCE_TREE
             and git(candidate, "rev-list", "-1", "--parents", SOURCE).decode().split() == [SOURCE, BASE],
             "signed source identity differs")
+    require(tree(candidate, PRIOR_CI) == PRIOR_CI_TREE
+            and git(candidate, "rev-list", "-1", "--parents", PRIOR_CI).decode().split()
+                == [PRIOR_CI, SOURCE], "prior signed CI identity differs")
     parents = git(candidate, "rev-list", "-1", "--parents", sha).decode().split()
     require(len(parents) == 3 and parents[:2] == [sha, MERGED_BASE], "merge parent order differs")
     successor = parents[2]
     require(git(candidate, "rev-list", "-1", "--parents", successor).decode().split()
-                == [successor, SOURCE] and tree(candidate, successor) == tree(candidate, sha),
-            "not exact one-child successor tree")
+                == [successor, PRIOR_CI] and tree(candidate, successor) == tree(candidate, sha),
+            "not exact one-child cleanup successor tree")
+    revision = git(candidate, "diff", "--name-status", "--no-renames", "-z", PRIOR_CI, successor, "--").decode().rstrip("\0").split("\0")
+    require(len(revision) == 2 * len(CI_DELTA)
+            and dict(zip(revision[1::2], revision[::2])) == dict.fromkeys(CI_DELTA, "M"),
+            "cleanup successor changed unrelated scope")
     event_path = Path(e.get("GITHUB_EVENT_PATH", "")).resolve(strict=True)
     require(event_path.is_file() and event_path.stat().st_size <= 1024 * 1024,
             "missing or oversized event")
@@ -113,7 +122,7 @@ def source(candidate):
                 and pr["head"]["sha"] == successor
                 and pr["head"]["ref"] == "diag/ws5-03-integrated-ci-r3"
                 and pr["head"]["repo"]["full_name"] == REPOSITORY
-                and ref == "refs/pull/" + str(payload["number"]) + "/merge",
+                and payload["number"] == 13 and ref == "refs/pull/13/merge",
                 "PR event base/head differs")
     else:
         require(payload["before"] == MERGED_BASE and payload["after"] == sha

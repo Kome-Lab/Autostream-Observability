@@ -23,8 +23,8 @@
     "internal/incidentlifecycle/recorder_test.go": "2186874a4bdaed96166f7b5cb03467dcdb88cc1a8c1909bd441b071e061aee0a", 
     "internal/incidentlifecycle/testdata/ws503-mariadb-fixture.sql": "2c14b7b1ed8f42bce0832d523b637d3de8ad35b825e80009134d1f7c6b0591f5", 
     "internal/incidentlifecycle/transition.go": "b98badeb370599212793039d40b253916fd0d6c6d1c4e3d4c4b557c154588911", 
-    ".github/workflows/v3-ws503-incident.yml": "89b66ce6fbfd1f81225506543da83278b05cafbd93382bff7f569740fc0ac7a6",
-    "scripts/ci/verify_ws503_integrated.py": "008a40b0012c68cdb437370a11c95d64f21f30619806d88d99cb5ee2d451c7a7"
+    ".github/workflows/v3-ws503-incident.yml": "27868501aa183497de1bdb27a2a10fe6d9d7de9c736727483ce78d2cf7e31513",
+    "scripts/ci/verify_ws503_integrated.py": "6821f52832b619aeddb642a10d16e271d65f18e3ab71cb6b8083032bf4fb93ce"
   },
   "patches": {
     "go.mod": {
