@@ -19,12 +19,20 @@
     "scripts/ci/verify_ws5_events.py": "aadbf7ee8d673c2588e7bb9af9cc7842023998e36315f2774d7a84b26b480fe9",
     "scripts/ci/verify_ws5_exact_delta.py": "c3371f57fdbb0c57be425024358c01d8d9dabedab25e9d90f61f5aa4c1b8f66c",
     "scripts/ci/ws5-required-tests.txt": "de466b790171ccadf1b179dc96b5e382bfeb191fa668140faecc68bec5b81290",
-    "internal/incidentlifecycle/recorder.go": "a0fba79640b9b8293abfe97857f8186fc28d39dcb1bd7c8b9286c8614d3f9b0d", 
-    "internal/incidentlifecycle/recorder_test.go": "2186874a4bdaed96166f7b5cb03467dcdb88cc1a8c1909bd441b071e061aee0a", 
-    "internal/incidentlifecycle/testdata/ws503-mariadb-fixture.sql": "2c14b7b1ed8f42bce0832d523b637d3de8ad35b825e80009134d1f7c6b0591f5", 
-    "internal/incidentlifecycle/transition.go": "b98badeb370599212793039d40b253916fd0d6c6d1c4e3d4c4b557c154588911", 
+    "internal/incidentlifecycle/recorder.go": "a0fba79640b9b8293abfe97857f8186fc28d39dcb1bd7c8b9286c8614d3f9b0d",
+    "internal/incidentlifecycle/recorder_test.go": "2186874a4bdaed96166f7b5cb03467dcdb88cc1a8c1909bd441b071e061aee0a",
+    "internal/incidentlifecycle/testdata/ws503-mariadb-fixture.sql": "2c14b7b1ed8f42bce0832d523b637d3de8ad35b825e80009134d1f7c6b0591f5",
+    "internal/incidentlifecycle/transition.go": "b98badeb370599212793039d40b253916fd0d6c6d1c4e3d4c4b557c154588911",
     ".github/workflows/v3-ws503-incident.yml": "27868501aa183497de1bdb27a2a10fe6d9d7de9c736727483ce78d2cf7e31513",
-    "scripts/ci/verify_ws503_integrated.py": "6821f52832b619aeddb642a10d16e271d65f18e3ab71cb6b8083032bf4fb93ce"
+    "scripts/ci/verify_ws503_integrated.py": "6821f52832b619aeddb642a10d16e271d65f18e3ab71cb6b8083032bf4fb93ce",
+    "internal/httpapi/remediation_local_fixture.go": "2037e38d486ee4656b0375293750c16c9da353e6170fe6120d2b7d7f618e8390",
+    "internal/httpapi/remediation_local_fixture_test.go": "cb9976eb0f5f798130f2eb260841ef25575ac3077621435f01aacdcee11c912a",
+    "internal/remediation/local_attempt_fixture.go": "d8849eede425c04935b12b0d015d7f9c0099a0b2b96a702818a9fe672f926395",
+    "internal/remediation/local_attempt_fixture_test.go": "95137fb51512b607a340e41d124a4c059c9339a89bac61472ec39d928b3bb41c",
+    "internal/remediation/local_attempt_mariadb_fixture_test.go": "cba8fa2cd47d177bc2397ec95426b89585be3608ab1004f9975ecca2de5740bf",
+    "internal/remediation/testdata/ws504_fixture.sql": "ca787a3a5f4838e5612b6ba637c9c381d15138251d77f042576d15aa016460e3",
+    "scripts/ci/verify_ws504_integrated.py": "94c503fbf58f9c083466ff1f9fdc2d9ec607e502126fe1d55e9a33e15d94d601",
+    ".github/workflows/v3-ws504-local-attempt.yml": "7a9d9e60423bbd93b38b8693f874be173de313ad011346e54e5848de501b3a96"
   },
   "patches": {
     "go.mod": {
@@ -76,6 +84,20 @@
         {
           "old": "\tmux.HandleFunc(\"PUT /notification-channels/{id}\", s.updateNotificationChannel)\n\tmux.HandleFunc(\"DELETE /notification-channels/{id}\", s.deleteNotificationChannel)\n\tmux.HandleFunc(\"POST /notification-channels/{id}/test\", s.testNotificationChannel)\n\tmux.HandleFunc(\"POST /notification-events\", s.createNotificationEvent)\n\tmux.HandleFunc(\"GET /remediation-actions\", s.listRemediationActions)\n\tmux.HandleFunc(\"GET /remediation-actions/{id}/dispatch-context\", s.getRemediationDispatchContext)\n\tmux.HandleFunc(\"POST /remediation-actions/{id}/approve\", s.approveRemediationAction)\n\tmux.HandleFunc(\"POST /remediation-actions/{id}/execute\", s.executeRemediationAction)\n",
           "new": "\tmux.HandleFunc(\"PUT /notification-channels/{id}\", s.updateNotificationChannel)\n\tmux.HandleFunc(\"DELETE /notification-channels/{id}\", s.deleteNotificationChannel)\n\tmux.HandleFunc(\"POST /notification-channels/{id}/test\", s.testNotificationChannel)\n\tmux.HandleFunc(\"POST /notification-events\", s.createNotificationEvent)\n\tmux.HandleFunc(\"GET /v3/notification-effects/{effect}/{attempt}\", s.inspectNotificationEffect)\n\tmux.HandleFunc(\"GET /remediation-actions\", s.listRemediationActions)\n\tmux.HandleFunc(\"GET /remediation-actions/{id}/dispatch-context\", s.getRemediationDispatchContext)\n\tmux.HandleFunc(\"POST /remediation-actions/{id}/approve\", s.approveRemediationAction)\n\tmux.HandleFunc(\"POST /remediation-actions/{id}/execute\", s.executeRemediationAction)\n"
+        }
+      ]
+    },
+    "internal/httpapi/remediation.go": {
+      "before_sha256": "35e2617cc40dbac002211a5c8ad5c42e77749ac8725f709ef4b22109849ae919",
+      "after_sha256": "83ad83cb6aeabcbf350c2f90784ba3d5bead2f5d4518e2f873dae1660fb6a9e4",
+      "edits": [
+        {
+          "old": "\tif !s.authorizeAdmin(w, r, adminScopeRemediationApprove) {\n\t\treturn\n\t}\n\taction, err := s.store.GetRemediationAction(r.Context(), r.PathValue(\"id\"))",
+          "new": "\tif !s.authorizeAdmin(w, r, adminScopeRemediationApprove) {\n\t\treturn\n\t}\n\tif s.dispatchFixtureLocalAttempt(w, r, \"approve\") {\n\t\treturn\n\t}\n\taction, err := s.store.GetRemediationAction(r.Context(), r.PathValue(\"id\"))"
+        },
+        {
+          "old": "\tif !s.authorizeAdmin(w, r, adminScopeRemediationExecute) {\n\t\treturn\n\t}\n\taction, err := s.store.GetRemediationAction(r.Context(), r.PathValue(\"id\"))",
+          "new": "\tif !s.authorizeAdmin(w, r, adminScopeRemediationExecute) {\n\t\treturn\n\t}\n\tif s.dispatchFixtureLocalAttempt(w, r, \"execute\") {\n\t\treturn\n\t}\n\taction, err := s.store.GetRemediationAction(r.Context(), r.PathValue(\"id\"))"
         }
       ]
     }
